@@ -29,7 +29,8 @@ import {
   deleteGiveawayEntry as deleteGiveawayEntryFromFirebase,
   saveGiveawayConfig,
   getCODConfigOnce,
-  saveCODConfig
+  saveCODConfig,
+  getOrdersOnce
 } from './firebase';
 
 interface CategoryWithId extends CategoryWithImage {
@@ -66,9 +67,10 @@ interface ShopContextType {
   updateQuantity: (id: string, size: string, color: string, quantity: number) => void;
   clearCart: () => void;
   orders: Order[];
-  addOrder: (order: Order) => void;
+  addOrder: (order: Order) => Promise<void>;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
   deleteOrder: (orderId: string) => Promise<void>;
+  refreshOrders: () => Promise<void>;
   categories: CategoryWithId[];
   setCategories: React.Dispatch<React.SetStateAction<CategoryWithId[]>>;
   siteConfig: SiteConfig;
@@ -251,6 +253,17 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubs: (() => void)[] = [];
 
     if (isAdmin) {
+      (async () => {
+        try {
+          const data = await getOrdersOnce();
+          if (!cancelled && data.length > 0) {
+            setOrders(data);
+          }
+        } catch (err: any) {
+          console.error('[Store] Initial getOrdersOnce failed:', err?.message || err);
+        }
+      })();
+
       let hasSeenInitialSnapshot = false;
       unsubs.push(subscribeToOrders((data) => {
         console.log('[Store] Orders received:', data.length);
@@ -273,6 +286,8 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (fresh.length === 0) return;
         markOrdersSeen(fresh.map(o => o.id));
         fresh.forEach(notifyNewOrder);
+      }, (err) => {
+        console.error('[Store] Orders subscription failed:', err);
       }));
       unsubs.push(subscribeToGiveawayEntries((data) => {
         console.log('[Store] Giveaway entries received:', data.length);
@@ -480,11 +495,26 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
     console.log('[Store] Adding order:', order.id);
     try {
       await saveOrder(order);
+      setOrders(prev => {
+        const filtered = prev.filter(o => o.id !== order.id);
+        return [order, ...filtered];
+      });
     } catch (error) {
       console.error('[Store] Error adding order:', error);
       throw error;
     }
   };
+
+  const refreshOrders = useCallback(async () => {
+    try {
+      const data = await getOrdersOnce();
+      setOrders(data);
+      console.log('[Store] Orders refreshed:', data.length);
+    } catch (error) {
+      console.error('[Store] Error refreshing orders:', error);
+      throw error;
+    }
+  }, []);
 
   const updateOrderStatus = (orderId: string, status: OrderStatus) => {
     const order = orders.find(o => o.id === orderId);
@@ -694,7 +724,8 @@ export const ShopProvider: React.FC<{ children: React.ReactNode }> = ({ children
       giveawayEnabled,
       setGiveawayEnabled,
       codEnabled,
-      setCODEnabled
+      setCODEnabled,
+      refreshOrders
     }}>
       {children}
     </ShopContext.Provider>

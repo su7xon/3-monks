@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useShop } from '../../store';
-import { OrderStatus, Product, Category, CategoryWithImage, SiteConfig, Story, Review, GiveawayEntry } from '../../types';
+import { Order, OrderStatus, Product, Category, CategoryWithImage, SiteConfig, Story, Review, GiveawayEntry } from '../../types';
 import { useToast } from '../../components/Toast';
 import imageCompression from 'browser-image-compression';
 import AnalyticsTab from './AnalyticsTab';
@@ -995,10 +995,278 @@ const GiveawayManager: React.FC<{
   );
 };
 
+interface ManualOrderModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  products: Product[];
+  onSave: (order: Order) => Promise<void>;
+}
+
+const ManualOrderModal: React.FC<ManualOrderModalProps> = ({ isOpen, onClose, products, onSave }) => {
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
+  const [customerPincode, setCustomerPincode] = useState('');
+  const [selectedProductId, setSelectedProductId] = useState(products[0]?.id || '');
+  const [selectedSize, setSelectedSize] = useState('');
+  const [selectedColor, setSelectedColor] = useState('');
+  const [quantity, setQuantity] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
+  const [paymentId, setPaymentId] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const { showToast } = useToast();
+
+  useEffect(() => {
+    if (products.length > 0 && !selectedProductId) {
+      setSelectedProductId(products[0].id);
+    }
+  }, [products, selectedProductId]);
+
+  const currentProduct = products.find(p => p.id === selectedProductId) || products[0];
+
+  useEffect(() => {
+    if (currentProduct) {
+      const price = currentProduct.salePrice || currentProduct.price || 0;
+      setTotal(price * quantity);
+      if (currentProduct.sizes?.length && !selectedSize) setSelectedSize(currentProduct.sizes[0]);
+      if (currentProduct.colors?.length && !selectedColor) setSelectedColor(currentProduct.colors[0]);
+    }
+  }, [currentProduct, quantity]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customerName.trim() || !customerPhone.trim()) {
+      showToast('Please enter customer name and phone', 'error');
+      return;
+    }
+    if (!currentProduct) {
+      showToast('Please select a product', 'error');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const newOrder: Order = {
+        id: `ORD-${Date.now()}-${Math.random().toString(36).substr(2, 4).toUpperCase()}`,
+        date: new Date().toISOString(),
+        items: [{
+          ...currentProduct,
+          selectedSize: selectedSize || 'Free Size',
+          selectedColor: selectedColor || 'Standard',
+          quantity: Number(quantity) || 1,
+        }],
+        total: Number(total) || 0,
+        status: OrderStatus.CONFIRMED,
+        customer: {
+          name: customerName.trim(),
+          phone: customerPhone.trim(),
+          email: customerEmail.trim() || '',
+          address: customerAddress.trim() || '',
+          pincode: customerPincode.trim() || '',
+        },
+        paymentMethod,
+        paymentId: paymentId.trim() || undefined,
+      };
+
+      await onSave(newOrder);
+      showToast('Order added successfully!', 'success');
+      onClose();
+    } catch (err: any) {
+      console.error('Error adding manual order:', err);
+      showToast('Failed to save order: ' + (err?.message || 'Check Firestore'), 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white rounded-xl p-6 max-w-lg w-full shadow-2xl text-black my-8">
+        <div className="flex justify-between items-center mb-4 border-b pb-3">
+          <h3 className="text-lg font-bold text-gray-900">Add Order Manually</h3>
+          <button onClick={onClose} className="text-gray-400 hover:text-black text-xl font-bold">✕</button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Customer Name *</label>
+              <input
+                required
+                value={customerName}
+                onChange={e => setCustomerName(e.target.value)}
+                placeholder="Full Name"
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Phone Number *</label>
+              <input
+                required
+                value={customerPhone}
+                onChange={e => setCustomerPhone(e.target.value)}
+                placeholder="10-digit phone"
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Email (Optional)</label>
+              <input
+                type="email"
+                value={customerEmail}
+                onChange={e => setCustomerEmail(e.target.value)}
+                placeholder="Email"
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Pincode</label>
+              <input
+                value={customerPincode}
+                onChange={e => setCustomerPincode(e.target.value)}
+                placeholder="6-digit pincode"
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Shipping Address</label>
+            <textarea
+              rows={2}
+              value={customerAddress}
+              onChange={e => setCustomerAddress(e.target.value)}
+              placeholder="Full delivery address"
+              className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Select Product *</label>
+            <select
+              value={selectedProductId}
+              onChange={e => {
+                setSelectedProductId(e.target.value);
+                const p = products.find(prod => prod.id === e.target.value);
+                if (p?.sizes?.length) setSelectedSize(p.sizes[0]);
+                if (p?.colors?.length) setSelectedColor(p.colors[0]);
+              }}
+              className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+            >
+              {products.map(p => (
+                <option key={p.id} value={p.id}>{p.name} — ₹{p.salePrice || p.price}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Size</label>
+              <select
+                value={selectedSize}
+                onChange={e => setSelectedSize(e.target.value)}
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              >
+                {currentProduct?.sizes?.length ? (
+                  currentProduct.sizes.map(s => <option key={s} value={s}>{s}</option>)
+                ) : (
+                  <option value="Free Size">Free Size</option>
+                )}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Color</label>
+              <select
+                value={selectedColor}
+                onChange={e => setSelectedColor(e.target.value)}
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              >
+                {currentProduct?.colors?.length ? (
+                  currentProduct.colors.map(c => <option key={c} value={c}>{c}</option>)
+                ) : (
+                  <option value="Standard">Standard</option>
+                )}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Quantity</label>
+              <input
+                type="number"
+                min={1}
+                value={quantity}
+                onChange={e => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Total (₹)</label>
+              <input
+                type="number"
+                value={total}
+                onChange={e => setTotal(Number(e.target.value) || 0)}
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Payment</label>
+              <select
+                value={paymentMethod}
+                onChange={e => setPaymentMethod(e.target.value as any)}
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              >
+                <option value="razorpay">Prepaid (Razorpay)</option>
+                <option value="cod">Cash on Delivery</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-gray-600 uppercase block mb-1">Payment ID</label>
+              <input
+                value={paymentId}
+                onChange={e => setPaymentId(e.target.value)}
+                placeholder="pay_..."
+                className="w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-black"
+              />
+            </div>
+          </div>
+
+          <div className="flex gap-3 pt-3 border-t">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2.5 bg-gray-100 text-gray-700 font-bold rounded-lg text-sm hover:bg-gray-200 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="flex-1 py-2.5 bg-black text-white font-bold rounded-lg text-sm hover:bg-gray-800 transition-colors disabled:opacity-50"
+            >
+              {isSaving ? 'Saving...' : 'Save Order'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
 const AdminDashboard: React.FC = () => {
   const {
     products,
     orders,
+    addOrder,
+    refreshOrders,
     siteConfig,
     setSiteConfig,
     categories,
@@ -1029,6 +1297,21 @@ const AdminDashboard: React.FC = () => {
   } = useShop();
   const { showToast } = useToast();
 
+  const [isRefreshingOrders, setIsRefreshingOrders] = useState(false);
+
+  const handleRefreshOrders = async () => {
+    setIsRefreshingOrders(true);
+    try {
+      await refreshOrders();
+      showToast('Orders refreshed!', 'success');
+    } catch (err: any) {
+      console.error('Refresh orders error:', err);
+      showToast('Error refreshing orders: ' + (err?.message || 'Check Firestore rules'), 'error');
+    } finally {
+      setIsRefreshingOrders(false);
+    }
+  };
+
   const [notificationState, setNotificationState] = useState<string>(() => notificationPermission());
 
   const handleEnableNotifications = async () => {
@@ -1049,6 +1332,7 @@ const AdminDashboard: React.FC = () => {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [isManualOrderOpen, setIsManualOrderOpen] = useState(false);
   const [isAddingProduct, setIsAddingProduct] = useState(false);
   const [productSearchTerm, setProductSearchTerm] = useState('');
   const [showPendingOrders, setShowPendingOrders] = useState(false);
@@ -1599,7 +1883,24 @@ const AdminDashboard: React.FC = () => {
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
               <div className="p-4 border-b border-gray-100 flex justify-between items-center flex-wrap gap-2">
                 <h2 className="text-base font-bold text-gray-900">Orders ({orders.length}){orders.filter(o => o.status === OrderStatus.PENDING).length > 0 && <span className="ml-2 text-xs bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded-full font-bold">({orders.filter(o => o.status === OrderStatus.PENDING).length})P</span>}</h2>
-                <div className="flex gap-2">
+                <div className="flex gap-2 items-center flex-wrap">
+                  <button
+                    onClick={() => setIsManualOrderOpen(true)}
+                    className="text-xs font-bold px-3 py-1.5 rounded-full bg-black text-white hover:bg-gray-800 transition-all flex items-center gap-1 shadow-sm"
+                    title="Add a missing or offline order manually"
+                  >
+                    <span>＋</span>
+                    <span>Add Manual Order</span>
+                  </button>
+                  <button
+                    onClick={handleRefreshOrders}
+                    disabled={isRefreshingOrders}
+                    className="text-xs font-bold px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 hover:bg-blue-100 transition-all flex items-center gap-1 disabled:opacity-50"
+                    title="Reload orders from Firestore"
+                  >
+                    <span>{isRefreshingOrders ? '⏳' : '🔄'}</span>
+                    <span>{isRefreshingOrders ? 'Refreshing...' : 'Refresh Orders'}</span>
+                  </button>
                   <button onClick={() => setShowPendingOrders(false)} className={`text-xs font-bold px-3 py-1.5 rounded-full ${!showPendingOrders ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600'}`}>
                     All
                   </button>
@@ -2174,6 +2475,15 @@ const AdminDashboard: React.FC = () => {
         categories={categories}
         productTypes={productTypes}
       />
+
+      {isManualOrderOpen && (
+        <ManualOrderModal
+          isOpen={isManualOrderOpen}
+          onClose={() => setIsManualOrderOpen(false)}
+          products={products}
+          onSave={addOrder}
+        />
+      )}
     </div >
   );
 };

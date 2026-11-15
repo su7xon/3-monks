@@ -97,6 +97,9 @@ export interface Order {
   };
   paymentMethod?: string;
   stockReduced?: boolean;
+  paymentId?: string;
+  razorpayOrderId?: string;
+  itemsSummary?: string;
 }
 export interface Review {
   id: string;

@@ -123,13 +123,14 @@ exports.handler = async (event) => {
     return { statusCode: 500, body: JSON.stringify({ error: 'Webhook not configured' }) };
   }
 
+  const cleanSecret = secret.trim();
   const raw = event.isBase64Encoded
     ? Buffer.from(event.body || '', 'base64').toString('utf8')
     : event.body || '';
 
   const headers = event.headers || {};
   const sig = headers['x-razorpay-signature'] || headers['X-Razorpay-Signature'];
-  const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');
+  const expected = crypto.createHmac('sha256', cleanSecret).update(raw).digest('hex');
   if (!sig || sig !== expected) {
     console.warn('[Webhook] Bad signature');
     return { statusCode: 401, body: JSON.stringify({ error: 'Bad signature' }) };
@@ -205,7 +206,8 @@ exports.handler = async (event) => {
         name: notes.customer || pay.email || '',
         email: pay.email || '',
         phone: notes.phone || pay.contact || '',
-        address: '',
+        address: notes.address || '',
+        pincode: notes.pincode || '',
       },
       paymentMethod: 'razorpay',
       paymentId: pay.id,

@@ -19,7 +19,7 @@ exports.handler = async (event) => {
 
   try {
     const body = JSON.parse(event.body || '{}');
-    const { amount, orderId, customer, phone, itemsSummary } = body;
+    const { amount, orderId, customer, phone, address, pincode, itemsSummary } = body;
 
     const ip =
       event.headers?.['x-nf-client-connection-ip'] ||
@@ -91,6 +91,8 @@ exports.handler = async (event) => {
         ...(safeOrderId ? { orderId: safeOrderId } : {}),
         ...(customer ? { customer: clean(customer, 120) } : {}),
         ...(phone ? { phone: clean(phone, 20) } : {}),
+        ...(address ? { address: clean(address, 200) } : {}),
+        ...(pincode ? { pincode: clean(pincode, 20) } : {}),
         ...(itemsSummary ? { items: clean(itemsSummary, 250) } : {}),
       },
     };

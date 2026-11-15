@@ -374,7 +374,38 @@ export const subscribeToProducts = (callback: (products: Product[]) => void) => 
     );
 };
 
-export const subscribeToOrders = (callback: (orders: Order[]) => void) => {
+export const getOrdersOnce = async (): Promise<Order[]> => {
+    try {
+        const snapshot = await getDocs(ordersCollection);
+        const orders = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as Order));
+        orders.sort((a, b) => {
+            const getTime = (dateVal: any) => {
+                if (!dateVal) return 0;
+                if (typeof dateVal === 'string' || typeof dateVal === 'number') {
+                    const d = new Date(dateVal).getTime();
+                    return isNaN(d) ? 0 : d;
+                }
+                if (dateVal.toDate) {
+                    return dateVal.toDate().getTime();
+                }
+                return 0;
+            };
+            const timeA = getTime(a.date);
+            const timeB = getTime(b.date);
+            if (timeA !== timeB) return timeB - timeA;
+            if (a.id < b.id) return 1;
+            if (a.id > b.id) return -1;
+            return 0;
+        });
+        console.log('[Firebase] Orders fetched once:', orders.length);
+        return orders;
+    } catch (error) {
+        console.error('[Firebase] Error fetching orders once:', error);
+        throw error;
+    }
+};
+
+export const subscribeToOrders = (callback: (orders: Order[]) => void, onError?: (error: any) => void) => {
     return onSnapshot(
         ordersCollection,
         (snapshot) => {
@@ -406,6 +437,7 @@ export const subscribeToOrders = (callback: (orders: Order[]) => void) => {
         },
         (error) => {
             console.error('[Firebase] Error subscribing to orders:', error);
+            if (onError) onError(error);
         }
     );
 };

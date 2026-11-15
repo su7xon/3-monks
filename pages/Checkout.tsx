@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { useShop } from '../store';
 import { useNavigate, Link } from 'react-router-dom';
-import { OrderStatus } from '../types';
+import { Order, OrderStatus } from '../types';
 
 type PaymentMethod = 'razorpay' | 'cod';
 
@@ -59,31 +59,39 @@ const Checkout: React.FC = () => {
 
     setLoading(true);
 
-    const order = {
+    const order: Order = {
       id: `ORD-${Date.now()}-${Math.random().toString(36).substr(2, 4).toUpperCase()}`,
       date: new Date().toISOString(),
       items: [...cart],
       total: finalTotal,
       status: OrderStatus.PENDING,
       customer: {
-        name: form.name,
-        email: form.email,
-        phone: form.phone,
-        address: `${form.address}, ${form.city}`,
-        pincode: form.pincode,
+        name: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        address: `${form.address.trim()}, ${form.city.trim()}`,
+        pincode: form.pincode.trim(),
       },
       paymentMethod,
     };
 
+    // Pre-save order to Firestore before opening Razorpay so it is NEVER lost,
+    // even if mobile UPI switches apps, user closes the tab, or browser reloads.
+    try {
+      await addOrder(order);
+      try {
+        localStorage.setItem('iii_monks_pending_order', JSON.stringify(order));
+      } catch {}
+    } catch (saveErr) {
+      console.error('Failed to create initial order in Firestore:', saveErr);
+      alert('Could not save order details. Please check your internet connection and try again.');
+      setLoading(false);
+      return;
+    }
+
     const amountToPay = paymentMethod === 'razorpay' ? finalTotal : shippingCost;
 
     if (amountToPay > 0) {
-      // No Firestore write before payment on purpose — window-shoppers who
-      // close Razorpay without paying must NOT create pending spam.
-      // If money gets captured but the browser closes before verification,
-      // the Razorpay webhook (netlify/functions/razorpay-webhook.js) confirms
-      // the order via notes.orderId. Doubtful verifications are saved as
-      // PENDING below for manual check.
       const res = await loadScript('https://checkout.razorpay.com/v1/checkout.js');
       if (!res) {
         alert('Razorpay SDK failed to load. Are you online?');
@@ -99,7 +107,9 @@ const Checkout: React.FC = () => {
             orderId: order.id,
             customer: form.name,
             phone: form.phone,
-            itemsSummary: cart.map((i) => `${i.name} x${i.quantity}`).join(', '),
+            address: `${form.address}, ${form.city}`,
+            pincode: form.pincode,
+            itemsSummary: cart.map((i) => `${i.name} (${i.selectedSize || ''}) x${i.quantity}`).join(', '),
           }),
         });
 
@@ -128,6 +138,7 @@ const Checkout: React.FC = () => {
             try {
               const verify = await fetch('/.netlify/functions/verify-razorpay-payment', {
                 method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   razorpay_payment_id: response.razorpay_payment_id,
                   razorpay_order_id: response.razorpay_order_id,
@@ -137,22 +148,49 @@ const Checkout: React.FC = () => {
               const verifyData = await verify.json();
               
               if (verifyData.success) {
-                const confirmedOrder = { ...order, status: OrderStatus.CONFIRMED };
+                const confirmedOrder: Order = {
+                  ...order,
+                  status: OrderStatus.CONFIRMED,
+                  paymentId: response.razorpay_payment_id,
+                  razorpayOrderId: response.razorpay_order_id,
+                };
                 await addOrder(confirmedOrder);
-                await reduceStock(confirmedOrder);
+                try {
+                  await reduceStock(confirmedOrder);
+                } catch (stockErr) {
+                  console.warn('Stock reduce warning:', stockErr);
+                }
+                clearCart();
+                try { localStorage.removeItem('iii_monks_pending_order'); } catch {}
                 setLoading(false);
-                navigate('/order-success', { state: { order, paymentMethod } });
+                navigate('/order-success', { state: { order: confirmedOrder, paymentMethod } });
               } else {
-                // Money may be captured but unverified — keep for manual check.
-                await addOrder({ ...order, status: OrderStatus.PENDING });
-                alert('Payment doubtful. Note your payment ID and contact support.');
+                // Payment was captured or doubtful — update order with payment IDs
+                const doubtfulOrder: Order = {
+                  ...order,
+                  status: OrderStatus.PENDING,
+                  paymentId: response.razorpay_payment_id,
+                  razorpayOrderId: response.razorpay_order_id,
+                };
+                await addOrder(doubtfulOrder);
+                clearCart();
+                try { localStorage.removeItem('iii_monks_pending_order'); } catch {}
                 setLoading(false);
+                navigate('/order-success', { state: { order: doubtfulOrder, paymentMethod } });
               }
             } catch (err) {
-              console.error(err);
-              await addOrder({ ...order, status: OrderStatus.PENDING });
-              alert('Payment doubtful. Note your payment ID and contact support.');
+              console.error('Payment verification failed:', err);
+              const doubtfulOrder: Order = {
+                ...order,
+                status: OrderStatus.PENDING,
+                paymentId: response.razorpay_payment_id,
+                razorpayOrderId: response.razorpay_order_id,
+              };
+              try { await addOrder(doubtfulOrder); } catch {}
+              clearCart();
+              try { localStorage.removeItem('iii_monks_pending_order'); } catch {}
               setLoading(false);
+              navigate('/order-success', { state: { order: doubtfulOrder, paymentMethod } });
             }
           },
           prefill: {
@@ -165,7 +203,6 @@ const Checkout: React.FC = () => {
           },
           modal: {
             ondismiss: function () {
-              // Closed without paying — no order saved, nothing to reconcile.
               setLoading(false);
             },
           },
@@ -173,20 +210,22 @@ const Checkout: React.FC = () => {
 
         const paymentObject = new (window as any).Razorpay(options);
         paymentObject.on('payment.failed', async function (response: any) {
-          alert('Payment Failed: ' + response.error.description);
+          alert('Payment Failed: ' + (response.error?.description || 'Unknown error'));
           setLoading(false);
         });
         paymentObject.open();
       } catch (err) {
         console.error(err);
-        alert('Could not initiate payment');
+        alert('Could not initiate payment. Please try again.');
         setLoading(false);
       }
     } else {
-      await addOrder(order);
-      await reduceStock(order);
+      const freeOrder: Order = { ...order, status: OrderStatus.CONFIRMED };
+      await addOrder(freeOrder);
+      await reduceStock(freeOrder);
+      clearCart();
       setLoading(false);
-      navigate('/order-success', { state: { order, paymentMethod } });
+      navigate('/order-success', { state: { order: freeOrder, paymentMethod } });
     }
   };
 
