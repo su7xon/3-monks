@@ -17,7 +17,7 @@ function loadScript(src: string) {
 }
 
 const Checkout: React.FC = () => {
-  const { cart, clearCart, addOrder, reduceStock, deleteOrder, siteConfig } = useShop();
+  const { cart, clearCart, addOrder, reduceStock, deleteOrder, siteConfig, codEnabled } = useShop();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('razorpay');
@@ -30,13 +30,20 @@ const Checkout: React.FC = () => {
     pincode: '',
   });
 
+  React.useEffect(() => {
+    if (!codEnabled && paymentMethod === 'cod') {
+      setPaymentMethod('razorpay');
+    }
+  }, [codEnabled, paymentMethod]);
+
   const total = cart.reduce((acc, item) => acc + (item.salePrice || item.price) * item.quantity, 0);
   const EXTRA_SHIPPING = 60;
   const getItemShipping = (item: { shippingCost?: number; quantity: number }) =>
     (item.shippingCost ?? 99) + Math.max(0, item.quantity - 1) * EXTRA_SHIPPING;
   const computedShipping = cart.reduce((acc, item) => acc + getItemShipping(item), 0);
-  const shippingCost = computedShipping;
-  const finalTotal = total + shippingCost;
+  const isPrepaid = paymentMethod === 'razorpay';
+  const shippingCost = isPrepaid ? 0 : computedShipping;
+  const finalTotal = isPrepaid ? total : total + computedShipping;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -338,15 +345,18 @@ const Checkout: React.FC = () => {
 
                 <div className="space-y-3">
                   <label
-                    className="block cursor-pointer border-2 border-black bg-gray-50 px-3 md:px-5 py-3 md:py-4 transition-all duration-200"
+                    className={`block cursor-pointer border-2 transition-all duration-200 px-3 md:px-5 py-3 md:py-4 ${paymentMethod === 'razorpay' ? 'border-black bg-gray-50' : 'border-gray-200 bg-white hover:border-gray-400'}`}
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-4 h-4 border-2 border-black rounded-full flex items-center justify-center transition-all">
-                        <div className="w-2 h-2 bg-black rounded-full" />
+                        <div className={`w-2 h-2 bg-black rounded-full transition-opacity ${paymentMethod === 'razorpay' ? 'opacity-100' : 'opacity-0'}`} />
                       </div>
                       <div className="flex-1">
-                        <span className="font-oswald font-medium uppercase tracking-wider text-xs md:text-sm">Online Payment</span>
-                        <p className="text-[10px] text-gray-400 mt-0.5">Cards, UPI, NetBanking (via Razorpay)</p>
+                        <div className="flex items-center gap-2">
+                          <span className="font-oswald font-medium uppercase tracking-wider text-xs md:text-sm">Online Payment (Prepaid)</span>
+                          <span className="text-[9px] font-bold uppercase tracking-wider bg-green-100 text-green-700 px-1.5 py-0.5 rounded">Free Shipping</span>
+                        </div>
+                        <p className="text-[10px] text-gray-400 mt-0.5">UPI, Cards, NetBanking (via Razorpay)</p>
                       </div>
                       <input
                         type="radio"
@@ -359,27 +369,32 @@ const Checkout: React.FC = () => {
                     </div>
                   </label>
 
-                  <label
-                    className={`block cursor-pointer border-2 transition-all duration-200 p-3 md:p-4 rounded-sm ${paymentMethod === 'cod' ? 'border-black bg-gray-50' : 'border-gray-300 bg-gray-50/70'}`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-4 h-4 border-2 rounded-full flex items-center justify-center transition-all">
-                        <div className={`w-2 h-2 bg-black rounded-full ${paymentMethod === 'cod' ? 'opacity-100' : 'opacity-0'} ${paymentMethod !== 'cod' ? 'border-gray-300' : 'border-black'}`} />
+                  {codEnabled && (
+                    <label
+                      className={`block cursor-pointer border-2 transition-all duration-200 px-3 md:px-5 py-3 md:py-4 rounded-sm ${paymentMethod === 'cod' ? 'border-black bg-gray-50' : 'border-gray-200 bg-white hover:border-gray-400'}`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-4 h-4 border-2 border-black rounded-full flex items-center justify-center transition-all">
+                          <div className={`w-2 h-2 bg-black rounded-full transition-opacity ${paymentMethod === 'cod' ? 'opacity-100' : 'opacity-0'}`} />
+                        </div>
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-oswald font-semibold uppercase tracking-wider text-xs md:text-sm">Cash on Delivery (COD)</span>
+                            <span className="text-[9px] font-bold uppercase tracking-wider bg-gray-200 text-gray-700 px-1.5 py-0.5 rounded">+₹{computedShipping} Shipping</span>
+                          </div>
+                          <p className="text-[10px] text-gray-400 mt-0.5">Pay ₹{computedShipping} shipping now, pay remaining ₹{total} on delivery</p>
+                        </div>
+                        <input
+                          type="radio"
+                          name="payment"
+                          value="cod"
+                          checked={paymentMethod === 'cod'}
+                          onChange={() => setPaymentMethod('cod')}
+                          className="hidden"
+                        />
                       </div>
-                      <div className="flex-1">
-                        <span className="font-oswald font-semibold uppercase tracking-wider text-xs md:text-sm">Cash on Delivery (COD)</span>
-                        <p className="text-[10px] text-gray-400 mt-0.5">Pay shipping now, pay the rest on delivery</p>
-                      </div>
-                      <input
-                        type="radio"
-                        name="payment"
-                        value="cod"
-                        checked={paymentMethod === 'cod'}
-                        onChange={() => setPaymentMethod('cod')}
-                        className="hidden"
-                      />
-                    </div>
-                  </label>
+                    </label>
+                  )}
                 </div>
               </div>
             </form>
@@ -404,7 +419,11 @@ const Checkout: React.FC = () => {
                     <div className="flex-1 min-w-0">
                       <h3 className="font-bold text-xs md:text-sm uppercase tracking-wide truncate">{item.name}</h3>
                       <p className="text-[10px] md:text-xs text-gray-500 mt-1 uppercase">Size: {item.selectedSize} | Qty: {item.quantity}</p>
-                      <p className="text-[10px] md:text-xs text-gray-600 font-semibold mt-0.5">Shipping: ₹{getItemShipping(item)}</p>
+                      {isPrepaid ? (
+                        <p className="text-[10px] md:text-xs text-green-600 font-semibold mt-0.5">Free Shipping</p>
+                      ) : (
+                        <p className="text-[10px] md:text-xs text-gray-600 font-semibold mt-0.5">Shipping: ₹{getItemShipping(item)}</p>
+                      )}
                       <p className="text-xs md:text-sm font-semibold mt-1 md:mt-2">₹{(item.salePrice || item.price) * item.quantity}</p>
                     </div>
                   </div>
@@ -418,8 +437,8 @@ const Checkout: React.FC = () => {
                 </div>
                 <div className="flex justify-between text-xs md:text-sm uppercase tracking-wide text-gray-600">
                   <span>Shipping</span>
-                  <span className={computedShipping === 0 ? 'text-green-600 font-bold' : 'text-gray-600 font-bold'}>
-                    {computedShipping === 0 ? 'FREE' : `₹${computedShipping}`}
+                  <span className={shippingCost === 0 ? 'text-green-600 font-bold' : 'text-gray-600 font-bold'}>
+                    {shippingCost === 0 ? 'FREE' : `₹${shippingCost}`}
                   </span>
                 </div>
                 <div className="flex justify-between text-base md:text-lg font-bold uppercase tracking-wide pt-3 border-t border-gray-200 mt-3">
@@ -443,7 +462,7 @@ const Checkout: React.FC = () => {
 
               {paymentMethod === 'cod' && (
                 <p className="mt-3 text-center text-[11px] md:text-xs text-gray-500">
-                  Pay <span className="font-bold text-black">₹{shippingCost}</span> now, pay the rest when your order arrives
+                  Pay <span className="font-bold text-black">₹{shippingCost}</span> now (Shipping), pay remaining balance <span className="font-bold text-black">₹{total}</span> when your order arrives
                 </p>
               )}
 
@@ -466,7 +485,7 @@ const Checkout: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-[11px] md:text-xs text-gray-500 leading-relaxed text-left">
-                      All sales are final — <strong className="text-black">no returns</strong>. Exchange is applicable only if a <strong className="text-black">damaged or incorrect product</strong> is received. <span className="text-black font-semibold">( SHIPPING FREE WILL NOT BE REFUNDED )</span> <Link to="/policy" className="text-black underline underline-offset-2 cursor-pointer hover:text-gray-700 transition-colors">Read full policy</Link>
+                      All sales are final — <strong className="text-black">no returns</strong>. Exchange is applicable only if a <strong className="text-black">damaged or incorrect product</strong> is received. <span className="text-black font-semibold">( SHIPPING FEE WILL NOT BE REFUNDED )</span> <Link to="/policy" className="text-black underline underline-offset-2 cursor-pointer hover:text-gray-700 transition-colors">Read full policy</Link>
                     </p>
                   </div>
                 </div>
