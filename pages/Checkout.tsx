@@ -109,6 +109,7 @@ const Checkout: React.FC = () => {
       try {
         const result = await fetch('/.netlify/functions/create-razorpay-order', {
           method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             amount: amountToPay,
             orderId: order.id,
@@ -126,10 +127,13 @@ const Checkout: React.FC = () => {
           return;
         }
         
-        const data = await result.json();
-        
+        const data = await result.json().catch(() => null);
+
         if (!data || !data.id) {
-          alert('Server error. Are you online?');
+          // Show the server's actual reason (e.g. Razorpay auth/config error)
+          // instead of a misleading "are you online?" — the customer is
+          // usually online; the payment server is what failed.
+          alert(data?.error || `Payment server error (HTTP ${result.status}). Please try again in a few minutes, or order via WhatsApp.`);
           setLoading(false);
           return;
         }

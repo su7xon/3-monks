@@ -66,18 +66,17 @@ exports.handler = async (event) => {
         ? orderId
         : null;
 
-    const key_id = process.env.RAZORPAY_KEY_ID;
-    const key_secret = process.env.RAZORPAY_KEY_SECRET;
+    // Trim: env values pasted in the Netlify dashboard often carry a stray
+    // trailing space/newline, which Razorpay rejects as a bad credential.
+    const key_id = (process.env.RAZORPAY_KEY_ID || '').trim();
+    const key_secret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
     if (!key_id || !key_secret) {
       console.error('[Razorpay] Missing RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET env');
       return {
         statusCode: 500,
-        body: JSON.stringify({ error: 'Payment not configured' }),
+        body: JSON.stringify({ error: 'Payment not configured on server. Please contact support or order via WhatsApp.' }),
       };
     }
-
-    const Razorpay = require('razorpay');
-    const razorpay = new Razorpay({ key_id, key_secret });
 
     // Notes carry the trace fields the webhook needs to reconcile an order
     // when the buyer closes the browser before verification runs.
@@ -98,20 +97,48 @@ exports.handler = async (event) => {
     };
 
     console.log('[Razorpay] Create order:', { ip, amount: num, orderId: safeOrderId });
-    const order = await razorpay.orders.create(options);
+
+    // Call the Razorpay REST API directly instead of the `razorpay` npm SDK.
+    // The SDK pulls in axios and has to be bundled into the function zip;
+    // a plain fetch (Node 20+) removes that failure class entirely.
+    const auth = Buffer.from(`${key_id}:${key_secret}`).toString('base64');
+    const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${auth}`,
+      },
+      body: JSON.stringify(options),
+    });
+    const rzpData = await rzpRes.json().catch(() => null);
+
+    if (!rzpRes.ok || !rzpData?.id) {
+      // Surface Razorpay's own reason (e.g. "Authentication failed" when the
+      // secret in Netlify env does not match the Key ID) instead of hiding
+      // it behind a generic 500 — the old SDK path swallowed it, which is
+      // why checkout only ever said "Server error. Are you online?".
+      const reason = rzpData?.error?.description || rzpData?.error?.code || `HTTP ${rzpRes.status}`;
+      console.error('[Razorpay] Order creation rejected:', { status: rzpRes.status, reason, orderId: safeOrderId });
+      return {
+        statusCode: 502,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ error: `Payment server rejected the order (${reason}). Please try again or order via WhatsApp.` }),
+      };
+    }
 
     return {
       statusCode: 200,
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(order)
+      body: JSON.stringify(rzpData)
     };
   } catch (error) {
     console.error('Razorpay order creation error:', error);
     return {
       statusCode: 500,
-      body: JSON.stringify({ error: 'Failed to create order' })
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ error: 'Failed to create order. Please try again or order via WhatsApp.' })
     };
   }
 };
