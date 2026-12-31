@@ -8,7 +8,8 @@ exports.handler = async (event) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = JSON.parse(event.body || '{}');
 
-    const secret = process.env.RAZORPAY_KEY_SECRET;
+    // Must match create-razorpay-order: the correct secret is in the _12 var.
+    const secret = (process.env.RAZORPAY_KEY_SECRET12 || process.env.RAZORPAY_KEY_SECRET || '').trim();
     if (!secret) {
       console.error('[Razorpay] Missing RAZORPAY_KEY_SECRET env variable');
       return {

@@ -43,7 +43,7 @@ function fromFs(node) {
 
 async function rzpGet(path) {
   const key_id = process.env.RAZORPAY_KEY_ID;
-  const key_secret = process.env.RAZORPAY_KEY_SECRET;
+  const key_secret = (process.env.RAZORPAY_KEY_SECRET12 || process.env.RAZORPAY_KEY_SECRET || '').trim();
   if (!key_id || !key_secret) throw new Error('Razorpay keys missing');
   const auth = Buffer.from(key_id + ':' + key_secret).toString('base64');
   const res = await fetch('https://api.razorpay.com/v1' + path, {

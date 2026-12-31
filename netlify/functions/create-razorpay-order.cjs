@@ -69,7 +69,9 @@ exports.handler = async (event) => {
     // Trim: env values pasted in the Netlify dashboard often carry a stray
     // trailing space/newline, which Razorpay rejects as a bad credential.
     const key_id = (process.env.RAZORPAY_KEY_ID || '').trim();
-    const key_secret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    // RAZORPAY_KEY_SECRET12 holds the current correct secret (the plain
+    // RAZORPAY_KEY_SECRET var still has a stale/wrong value), so prefer it.
+    const key_secret = (process.env.RAZORPAY_KEY_SECRET12 || process.env.RAZORPAY_KEY_SECRET || '').trim();
     if (!key_id || !key_secret) {
       console.error('[Razorpay] Missing RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET env');
       return {
