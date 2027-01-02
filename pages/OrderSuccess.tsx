@@ -29,7 +29,7 @@ const OrderSuccess: React.FC = () => {
             `Address: ${order.customer.address}\n\n` +
             `*Order Summary:*\n${itemsList}\n\n` +
             `*Total Amount:* ₹${order.total}\n\n` +
-            `*Payment Method:* ${paymentMethod === 'cod' ? 'Cash on Delivery' : 'Prepaid (Razorpay)'}\n\n` +
+            `*Payment Method:* ${paymentMethod === 'cod' ? 'Cash on Delivery' : paymentMethod === 'whatsapp' ? 'Order via WhatsApp' : 'Prepaid (Razorpay)'}\n\n` +
             `--------------------------------\n` +
             `Please confirm my order! ✨`;
         actionUrl = `https://wa.me/917451861370?text=${encodeURIComponent(text)}`;

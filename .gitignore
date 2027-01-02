@@ -26,6 +26,11 @@ dist-ssr
 # Local Netlify folder
 .netlify
 
+# Env files (Razorpay secret kabhi git me nahi jana chahiye)
+.env
+.env.*
+!.env.example
+
 # AI tooling junk
 .agents/
 .gemini/

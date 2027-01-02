@@ -4,7 +4,7 @@ import { useShop } from '../store';
 import { useNavigate, Link } from 'react-router-dom';
 import { Order, OrderStatus } from '../types';
 
-type PaymentMethod = 'razorpay' | 'cod';
+type PaymentMethod = 'razorpay' | 'cod' | 'whatsapp';
 
 function loadScript(src: string) {
   return new Promise((resolve) => {
@@ -93,6 +93,37 @@ const Checkout: React.FC = () => {
       console.error('Failed to create initial order in Firestore:', saveErr);
       alert('Could not save order details. Please check your internet connection and try again.');
       setLoading(false);
+      return;
+    }
+
+    // WhatsApp orders are manual: order is already saved above, now send the
+    // full order details to the store on WhatsApp for confirmation.
+    // No Razorpay charge and no stock reduction until the admin confirms.
+    if (paymentMethod === 'whatsapp') {
+      const itemsList = cart.map(item =>
+        `• ${item.name} (${item.selectedSize}) x${item.quantity} - ₹${(item.salePrice || item.price) * item.quantity}`
+      ).join('\n');
+
+      const text = `Hyyy! 👋 I would like to make a purchase from the store.\n\n` +
+        `*Order ID:* ${order.id}\n\n` +
+        `*Customer Details:*\n` +
+        `Name: ${form.name.trim()}\n` +
+        `Phone: ${form.phone.trim()}\n` +
+        `Email: ${form.email.trim()}\n` +
+        `Address: ${form.address.trim()}, ${form.city.trim()} - ${form.pincode.trim()}\n\n` +
+        `*Order Summary:*\n${itemsList}\n\n` +
+        `*Subtotal:* ₹${total}\n` +
+        `*Shipping:* ₹${computedShipping}\n` +
+        `*Total Amount:* ₹${finalTotal}\n\n` +
+        `*Payment Method:* Order via WhatsApp\n\n` +
+        `--------------------------------\n` +
+        `Please confirm my order! ✨`;
+
+      window.open(`https://wa.me/917451861370?text=${encodeURIComponent(text)}`, '_blank');
+      clearCart();
+      try { localStorage.removeItem('iii_monks_pending_order'); } catch {}
+      setLoading(false);
+      navigate('/order-success', { state: { order, paymentMethod } });
       return;
     }
 
@@ -399,6 +430,31 @@ const Checkout: React.FC = () => {
                       </div>
                     </label>
                   )}
+
+                  <label
+                    className={`block cursor-pointer border-2 transition-all duration-200 px-3 md:px-5 py-3 md:py-4 rounded-sm ${paymentMethod === 'whatsapp' ? 'border-[#25D366] bg-green-50' : 'border-gray-200 bg-white hover:border-gray-400'}`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`w-4 h-4 border-2 rounded-full flex items-center justify-center transition-all ${paymentMethod === 'whatsapp' ? 'border-[#25D366]' : 'border-black'}`}>
+                        <div className={`w-2 h-2 bg-[#25D366] rounded-full transition-opacity ${paymentMethod === 'whatsapp' ? 'opacity-100' : 'opacity-0'}`} />
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-oswald font-semibold uppercase tracking-wider text-xs md:text-sm">Order via WhatsApp</span>
+                          <span className="text-[9px] font-bold uppercase tracking-wider bg-[#25D366] text-white px-1.5 py-0.5 rounded">Chat to Confirm</span>
+                        </div>
+                        <p className="text-[10px] text-gray-400 mt-0.5">Your order details will be sent to us on WhatsApp</p>
+                      </div>
+                      <input
+                        type="radio"
+                        name="payment"
+                        value="whatsapp"
+                        checked={paymentMethod === 'whatsapp'}
+                        onChange={() => setPaymentMethod('whatsapp')}
+                        className="hidden"
+                      />
+                    </div>
+                  </label>
                 </div>
               </div>
             </form>
@@ -459,10 +515,18 @@ const Checkout: React.FC = () => {
               >
                 {loading
                   ? 'PROCESSING...'
-                  : paymentMethod === 'cod'
-                    ? `PAY ₹${shippingCost} NOW`
-                    : `PAY ₹${finalTotal}`}
+                  : paymentMethod === 'whatsapp'
+                    ? 'ORDER ON WHATSAPP'
+                    : paymentMethod === 'cod'
+                      ? `PAY ₹${shippingCost} NOW`
+                      : `PAY ₹${finalTotal}`}
               </button>
+
+              {paymentMethod === 'whatsapp' && (
+                <p className="mt-3 text-center text-[11px] md:text-xs text-gray-500">
+                  We'll open WhatsApp with your order details — just press send to confirm. Total <span className="font-bold text-black">₹{finalTotal}</span> (incl. ₹{computedShipping} shipping) to be paid as guided on chat
+                </p>
+              )}
 
               {paymentMethod === 'cod' && (
                 <p className="mt-3 text-center text-[11px] md:text-xs text-gray-500">

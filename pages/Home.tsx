@@ -275,6 +275,14 @@ const Home: React.FC = () => {
             >
               Locate Store
             </a>
+            <a
+              href="https://wa.me/917451861370?text=Hi!%20I%20would%20like%20to%20order%20from%20The%20III%20Monks."
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-[#25D366] text-white px-8 py-4 text-xs font-bold uppercase tracking-[0.2em] hover:bg-[#20bd5a] transition-all rounded-sm"
+            >
+              WhatsApp Order
+            </a>
           </div>
         </div>
       </section>

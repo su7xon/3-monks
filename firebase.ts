@@ -846,10 +846,11 @@ const codConfigDoc = doc(db, 'settings', 'cod');
 export const getCODConfigOnce = async (): Promise<boolean> => {
   try {
     const snapshot = await getDoc(codConfigDoc);
-    return snapshot.exists() ? snapshot.data()?.enabled === true : false;
+    // If no config document exists, COD is enabled by default
+    return snapshot.exists() ? snapshot.data()?.enabled === true : true;
   } catch (error) {
     console.error('[Firebase] Error fetching COD config:', error);
-    return false;
+    return true; // Default to enabled on error
   }
 };
 
