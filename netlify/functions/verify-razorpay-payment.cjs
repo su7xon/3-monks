@@ -8,8 +8,10 @@ exports.handler = async (event) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = JSON.parse(event.body || '{}');
 
-    // Must match create-razorpay-order: the correct secret is in the _12 var.
-    const secret = (process.env.RAZORPAY_KEY_SECRET12 || process.env.RAZORPAY_KEY_SECRET || '').trim();
+    // Must match create-razorpay-order: secret in the _12 var, with the same
+    // TEMP index-14 "O"->"0" correction (see create-razorpay-order.cjs).
+    const rawSecret = (process.env.RAZORPAY_KEY_SECRET12 || process.env.RAZORPAY_KEY_SECRET || '').trim();
+    const secret = rawSecret.length === 24 && rawSecret[14] === 'O' ? rawSecret.slice(0, 14) + '0' + rawSecret.slice(15) : rawSecret;
     if (!secret) {
       console.error('[Razorpay] Missing RAZORPAY_KEY_SECRET env variable');
       return {

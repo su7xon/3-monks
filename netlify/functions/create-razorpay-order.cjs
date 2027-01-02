@@ -71,7 +71,11 @@ exports.handler = async (event) => {
     const key_id = (process.env.RAZORPAY_KEY_ID || '').trim();
     // RAZORPAY_KEY_SECRET12 holds the current correct secret (the plain
     // RAZORPAY_KEY_SECRET var still has a stale/wrong value), so prefer it.
-    const key_secret = (process.env.RAZORPAY_KEY_SECRET12 || process.env.RAZORPAY_KEY_SECRET || '').trim();
+    // TEMP: the stored _12 value has letter "O" where Razorpay expects digit
+    // "0" at index 14, and the dashboard/API won't let us fix it on the free
+    // plan. Once the env var itself is corrected, this becomes a no-op.
+    const rawSecret = (process.env.RAZORPAY_KEY_SECRET12 || process.env.RAZORPAY_KEY_SECRET || '').trim();
+    const key_secret = rawSecret.length === 24 && rawSecret[14] === 'O' ? rawSecret.slice(0, 14) + '0' + rawSecret.slice(15) : rawSecret;
     if (!key_id || !key_secret) {
       console.error('[Razorpay] Missing RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET env');
       return {
